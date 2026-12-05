@@ -224,11 +224,7 @@ def _jacobian_det_chunk_stats(flow_chunk, full_depth, output_depth, k):
     ) / ((2.0 / full_depth) * (2.0 / H) * (2.0 / W))
 
     neg = F.relu(-det_norm)
-    near_zero = F.relu(0.10 - det_norm) * (det_norm > 0).to(det_norm.dtype)
-    positive = det_norm > 1e-3
-    log_sum = -torch.where(
-        positive, torch.log(det_norm.clamp_min(1e-3)), 0.0
-    ).sum(dtype=torch.float32)
+    near_zero = F.relu(0.05 - det_norm) * (det_norm > 0).to(det_norm.dtype)
     topk = torch.topk(neg.flatten(), min(k, neg.numel())).values
     if topk.numel() < k:
         topk = F.pad(topk, (0, k - topk.numel()))
@@ -237,8 +233,6 @@ def _jacobian_det_chunk_stats(flow_chunk, full_depth, output_depth, k):
         neg.sum(dtype=torch.float32),
         topk,
         (near_zero ** 2).sum(dtype=torch.float32),
-        log_sum,
-        positive.sum(dtype=torch.float32),
     )
 
 
@@ -255,13 +249,6 @@ def jacobian_det_loss(flow):
       contribute negligible per-voxel gradient. K = 0.1% of voxels.
     - Pre-fold barrier: pulls det away from 0 while still positive,
       so the warp doesn't drift into folding in the first place.
-      Threshold raised 0.05 -> 0.10: the bandlimited head emits smoother
-      fields, so near-zero determinants appear more often as the net learns
-      sharp pial boundaries; a tighter barrier catches them earlier.
-    - Log-barrier term: -log(det_norm + eps) on strictly positive voxels.
-      Provides an infinite gradient cost as det -> 0^+, complementing the
-      quadratic pre-fold barrier which saturates near zero. Only active
-      where det_norm > 0 (not on actual folds, where the linear term fires).
     - Evaluated in depth slabs with checkpointing to limit peak memory; the
       top-K term is merged across slabs so its objective is unchanged.
     """
@@ -272,8 +259,6 @@ def jacobian_det_loss(flow):
 
     neg_sum = torch.zeros((), device=flow.device, dtype=torch.float32)
     near_zero_sum = torch.zeros((), device=flow.device, dtype=torch.float32)
-    log_sum = torch.zeros((), device=flow.device, dtype=torch.float32)
-    positive_count = torch.zeros((), device=flow.device, dtype=torch.float32)
     topk_chunks = []
 
     for start in range(0, D, chunk_depth):
@@ -292,25 +277,16 @@ def jacobian_det_loss(flow):
         else:
             stats = stats_fn(flow_chunk)
 
-        (
-            chunk_neg_sum,
-            chunk_topk,
-            chunk_near_zero_sum,
-            chunk_log_sum,
-            chunk_positive_count,
-        ) = stats
+        chunk_neg_sum, chunk_topk, chunk_near_zero_sum = stats
         neg_sum = neg_sum + chunk_neg_sum
         near_zero_sum = near_zero_sum + chunk_near_zero_sum
-        log_sum = log_sum + chunk_log_sum
-        positive_count = positive_count + chunk_positive_count
         topk_chunks.append(chunk_topk)
 
     neg_topk = torch.topk(torch.cat(topk_chunks), k).values.float().sum()
     neg_linear = neg_sum / total_voxels
     pre_fold = near_zero_sum / total_voxels
-    log_barrier = log_sum / positive_count.clamp_min(1)
 
-    return neg_linear + 2.0 * neg_topk + 0.1 * pre_fold + 0.05 * log_barrier
+    return neg_linear + 2.0 * neg_topk + 0.1 * pre_fold
 
 
 def displacement_loss(flow):

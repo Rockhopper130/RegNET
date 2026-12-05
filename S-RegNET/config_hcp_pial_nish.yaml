@@ -1,0 +1,95 @@
+# =============================================================================
+# S-RegNET — HCP PIAL, stage 1: GT input, pial-interior class 3
+# =============================================================================
+# The pial analogue of config_white_r192_ft.yaml. Data: HCP conformed to 256³
+# 1 mm LIA by convert_hcp_pial.py (the OASIS frame), class 3 = FreeSurfer
+# ribbon > 0 (the solid lh/rh.pial enclose, Dice 0.98 vs the filled mesh),
+# class 1 empty. Template = HCP 100206.
+#
+# GT-in for now: HCP has no T1s here, so no SynthSeg yet. Once it exists, set
+# input_seg_filename to the SynthSeg one-hot and fine-tune from this run.
+#
+# Warm start: the deployed WM net (white_r192_ft lp96, 192³). Same grid, same
+# head, same input format; only the meaning of class 3 moves from the white to
+# the pial surface.
+
+data:
+  train_txt: "/shared/scratch/0/home/v_nishchay_nilabh/hcp_data/train.txt"
+  val_txt:   "/shared/scratch/0/home/v_nishchay_nilabh/hcp_data/val.txt"
+  template_seg_path: "/shared/scratch/0/home/v_nishchay_nilabh/hcp_data/template_100206/template_pial_seg_onehot.npy"
+  # Pial template mesh (verts_norm vs the conformed grid). Read by the eval
+  # tools; the surface loss terms are off in this stage.
+  template_wm_mesh_path: "/shared/scratch/0/home/v_nishchay_nilabh/hcp_data/template_100206/template_pial_mesh_repaired.npz"
+  seg_filename: "seg_pial_onehot.npy"
+  input_seg_filename: null
+  white_sdf_filename: null
+  white_surf_filename: null
+  template_white_sdf_path: null
+  cortex_labels_dir: null
+
+output:
+  base_dir: "/shared/scratch/0/home/v_nishchay_nilabh/training_results/hcp_pial_v1"
+  checkpoint_subdir: "checkpoints"
+  log_subdir: "logs"
+  viz_subdir: "viz_output"
+
+model:
+  target_size: [192, 192, 192]
+  num_classes: 5
+  seg_channels: 5
+  head: "bandlimited"
+  lowpass_size: 96               # what the warm-start checkpoint trained with
+  activation_checkpointing: false
+
+affine:
+  enabled: true
+  regularization_weight: 0.01
+  orthogonality_weight: 0.0
+
+training:
+  batch_size: 1
+  num_epochs: 40
+  num_workers: 0
+  pin_memory: true
+  learning_rate: 5.0e-5
+  min_learning_rate: 1.0e-6
+  weight_decay: 1.0e-5
+  warmup_epochs: 3
+  use_amp: true
+  save_every: 5
+  patience: 40
+  max_grad_norm: 1.0
+
+loss:
+  dice:          0.8
+  cross_entropy: 0.2
+  # Class 1 is empty by construction, so it gets no weight.
+  class_weights: [0.1, 0.0, 1.0, 5.0, 1.0]
+  bending:       0.02
+  jacobian:      0.005
+  displacement:  0.01
+  lambda_smoothness: 0.05
+  lambda_prior:      0.05
+  affine_reg:    0.01
+  affine_ortho:  0.0
+
+seed: 42
+
+device:
+  gpu: "cuda:7"                  # set to an idle GPU at launch
+  cudnn_benchmark: true
+
+visualization:
+  num_samples: 30
+  detailed_samples: 10
+  seed: 42
+  class_names:
+    - "Background"
+    - "Empty"
+    - "Other Brain"
+    - "Pial Interior"
+    - "CSF"
+
+resume:
+  checkpoint_path: "/shared/scratch/0/home/v_nishchay_nilabh/training_results/white_r192_ft/20260921_022142/checkpoints/best_model.pth"
+  weights_only: true
