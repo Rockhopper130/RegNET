@@ -68,6 +68,10 @@ Two optional knobs, each defaulting to the behaviour above:
                  scale from the second moments, no rotation) and keeps whichever
                  of it and the net's affine gives the higher Dice3; the UNet,
                  refinement, saved flows and push all use the pick.
+                 `com` keeps the net's linear part and resets its translation
+                 so the template brain mask's centre of mass lands on the
+                 input's (the net never learned left-right translation); the
+                 UNet, refinement, saved flows and push all use it.
 
 Numbers only. Outputs into --output_dir:
     metrics.json                   per-subject x arm x snapshot, arm means,
@@ -418,6 +422,22 @@ def auto_affine(name, template_seg, input_seg, affine_net, mm):
     return affine_net if keep_net else affine
 
 
+@torch.no_grad()
+def com_affine(name, template_seg, input_seg, affine_net, mm):
+    """--affine_init com: the net's linear part L with the translation reset
+    from the brain (non-background) masks' centres of mass, t = c_tpl - L c_in,
+    so the pull carries the input centroid onto the template's."""
+    L = affine_net[0, :, :3]
+    c_t, c_i = (mask_moments(seg[0, 0] < 0.5)[0] for seg in (template_seg, input_seg))
+    affine = torch.cat([L, (c_t - L @ c_i)[:, None]], dim=1)[None]
+    t_mm = lambda a: ' '.join(f'{x * mm:+.2f}' for x in a[0, :, 3].tolist())
+    print(f'[surf] {name} affine: net t_mm ({t_mm(affine_net)}) Dice3 '
+          f'{float(affine_dice(template_seg, input_seg, affine_net)):.4f} | com t_mm '
+          f'({t_mm(affine)}) Dice3 {float(affine_dice(template_seg, input_seg, affine)):.4f}',
+          flush=True)
+    return affine
+
+
 # =============================================================================
 # Per subject
 # =============================================================================
@@ -429,11 +449,12 @@ def probe_subject(name, sdir, ctx, mesh, loss_fn, args, out):
     gt_seg = load_onehot(sdir / d['seg_filename'], ts).to(dev)
 
     affine = None
-    if args.affine_init == 'auto':
+    if args.affine_init != 'net':
         with torch.no_grad():
             affine_net = ctx['model'].affine_net(ctx['template_seg'], input_seg)
-        affine = auto_affine(name, ctx['template_seg'], input_seg, affine_net,
-                             mesh['ops']['mm'])
+        init = auto_affine if args.affine_init == 'auto' else com_affine
+        affine = init(name, ctx['template_seg'], input_seg, affine_net,
+                      mesh['ops']['mm'])
     vel_fw0, vel_rv0, lambda_map, affine = net_init(ctx['model'], ctx['template_seg'],
                                                     input_seg, affine)
     opt_fw0, opt_rv0 = vel_fw0, vel_rv0
@@ -579,11 +600,12 @@ def main():
                     help='term on the medial-wall template vertices of the pushed '
                          'mesh (surface arms): mean |Laplacian of the displacement| '
                          'mm, calibrated like the mesh terms')
-    ap.add_argument('--affine_init', choices=('net', 'auto'), default='net',
+    ap.add_argument('--affine_init', choices=('net', 'auto', 'com'), default='net',
                     help="affine the refinement starts from: the net's own, or "
                          'auto = whichever of it and a closed-form similarity fit of '
                          'the template class-3 mask to the input class-3 mask has the '
-                         'higher class-3 Dice')
+                         'higher class-3 Dice; com = the net\'s linear part with the '
+                         'translation from the brain masks\' centres of mass')
     args = ap.parse_args()
 
     t_start = time.time()
@@ -619,8 +641,8 @@ def main():
 
     ctx = setup_inference(ckpt, str(cfg_path), args.device,
                           use_affine=detect_affine(ckpt), verbose=True)
-    if args.affine_init == 'auto' and not ctx['use_affine']:
-        raise SystemExit('[surf] --affine_init auto needs an affine-enabled checkpoint')
+    if args.affine_init != 'net' and not ctx['use_affine']:
+        raise SystemExit(f'[surf] --affine_init {args.affine_init} needs an affine-enabled checkpoint')
 
     # Same loss object (and therefore the same weights) as the deployed tool;
     # lambda_prior is zeroed because the lambda map is frozen here.

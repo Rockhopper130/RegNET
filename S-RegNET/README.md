@@ -301,5 +301,6 @@ GT→template split.
 | `utils/topology_before_after.py` | handles/components: SynthSeg surface vs pushed mesh |
 | `utils/repair_template_mesh.py` | one-off template surface repair |
 | `utils/evaluate_all.py`, `utils/evaluate_synthseg_input.py` | full-split voxel + mesh evaluation |
-| `utils/visualize_run.py`, `utils/visualize_mesh.py`, `utils/mesh_flip_probe.py`, `utils/synthseg_topology_baseline.py`, `compute_self_intersection.py`, `compare_synthseg_vs_gt.py`, `random_deform.py` | older diagnostics, still runnable |
+| `utils/visualize_run.py`, `utils/visualize_mesh.py`, `utils/mesh_flip_probe.py`, `utils/synthseg_topology_baseline.py` | older diagnostics |
+| `experiments/<id>/` | one-off scripts behind the logged paper experiments, see `experiments/README.md` |
 | `git_provenance.py` | writes `GIT_SHA.txt` into every run dir |

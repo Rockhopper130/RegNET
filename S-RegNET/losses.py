@@ -478,29 +478,6 @@ def _iter_dilated_boundary(sample_seg, dilate=2, chunk_depth=8):
         yield start, dilated[:, :, offset:offset + stop - start]
 
 
-def _dilated_boundary(sample_seg, dilate=2):
-    """Binary boundary of a one-hot seg, dilated by `dilate` voxels (3D max-pool).
-
-    Args:
-        sample_seg: (B, C, D, H, W) one-hot.
-        dilate: half-width of the dilation kernel (kernel size = 2·dilate+1).
-
-    Returns:
-        (B, 1, D, H, W) float in {0, 1}. 1 = within `dilate` voxels of any
-        inter-class transition; 0 = strict interior.
-
-    Work is split into depth slabs so intermediate tensors stay small.
-    """
-    boundary = torch.empty(
-        (sample_seg.shape[0], 1, *sample_seg.shape[2:]),
-        dtype=torch.float32,
-        device=sample_seg.device,
-    )
-    for start, slab in _iter_dilated_boundary(sample_seg, dilate=dilate):
-        boundary[:, :, start:start + slab.shape[2]] = slab
-    return boundary
-
-
 class _ChunkedLambdaPrior(torch.autograd.Function):
     @staticmethod
     def forward(ctx, lambda_map, sample_seg, std_val, dilate):

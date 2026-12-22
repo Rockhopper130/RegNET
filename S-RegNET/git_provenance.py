@@ -4,8 +4,8 @@ Git provenance for every run — single source of truth.
 A checkpoint or results folder produced from an unknown/uncommitted code state is
 undebuggable later (see the 20260520_170759 dead-checkpoint post-mortem: logged
 0.854, reproduced 0.089, root cause unrecoverable for lack of a recorded SHA).
-Every run-producing script (train.py, inference.py, compare_synthseg_vs_gt.py,
-compute_self_intersection.py) records its commit via this module.
+Every run-producing script (train.py, inference.py)
+records its commit via this module.
 """
 
 import os
